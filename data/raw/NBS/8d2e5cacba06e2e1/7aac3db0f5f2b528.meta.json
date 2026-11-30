@@ -1,0 +1,11 @@
+{
+ "url": "https://www.stats.gov.cn/sj/sjjd/index_52.html",
+ "request_url": "https://www.stats.gov.cn/sj/sjjd/index_52.html",
+ "params": null,
+ "data": null,
+ "method": "GET",
+ "status": 200,
+ "first_retrieved_at": "2026-11-30T12:00:23Z",
+ "bytes": 75693,
+ "content_type": "text/html"
+}

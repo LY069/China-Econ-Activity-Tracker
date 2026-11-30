@@ -1,0 +1,11 @@
+{
+ "url": "https://www.stats.gov.cn/sj/zxfb/",
+ "request_url": "https://www.stats.gov.cn/sj/zxfb/",
+ "params": null,
+ "data": null,
+ "method": "GET",
+ "status": 200,
+ "first_retrieved_at": "2026-11-30T11:42:14Z",
+ "bytes": 73231,
+ "content_type": "text/html"
+}
