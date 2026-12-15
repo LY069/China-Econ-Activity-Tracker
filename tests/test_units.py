@@ -331,3 +331,30 @@ def test_gdp_prelim_tables():
     assert (c["q_nominal"], c["ytd_nominal"], c["q_real_yoy"], c["ytd_real_yoy"]) == (29246.4, 56264.2, 0.4, 2.5)
     q1 = R.nbs_gdp("初步核算,一季度国内生产总值296299亿元,按不变价格计算,同比增长5.3%,比上年四季度环比增长1.6%。")
     assert q1["q_real_yoy"] == 5.3 and q1["q_sa_qoq"] == 1.6 and q1["q_index"] == 1
+
+
+def test_gdp_demand_interpretation():
+    # 2025 wording: share and pull, year to date and the latest quarter
+    t = ("前三季度，最终消费支出对经济增长贡献率为53.5%，拉动GDP增长2.8个百分点。其中，三季度最终消费支出对经济增长"
+         "贡献率为56.6%，拉动GDP增长2.7个百分点。前三季度，资本形成总额对经济增长贡献率为17.5%，拉动GDP增长0.9个百分点。"
+         "其中，三季度资本形成总额对经济增长贡献率为18.9%，拉动GDP增长0.9个百分点。前三季度，货物和服务净出口对经济增长"
+         "贡献率为29.0%，拉动GDP增长1.5个百分点。其中，三季度货物和服务净出口对经济增长贡献率为24.5%，拉动GDP增长1.2个百分点。")
+    d = R.nbs_gdp_demand(t)
+    assert d["ytd_q"] == 3 and d["q_index"] == 3
+    assert d["ytd"]["consumption"] == {"pp": 2.8, "share": 53.5}
+    assert d["q"]["netexports"] == {"pp": 1.2, "share": 24.5}
+    assert round(sum(v["pp"] for v in d["ytd"].values()), 1) == 5.2
+    # 2026 wording: pull only
+    d = R.nbs_gdp_demand("前三季度，最终消费支出拉动GDP增长2.1个百分点。前三季度，资本形成总额拉动GDP增长1.3个百分点。"
+                         "前三季度，货物和服务净出口拉动GDP增长1.2个百分点。")
+    assert d["ytd"]["investment"] == {"pp": 1.3} and d["q"] == {}
+    # combined sentence, negative pull, Q1 (quarter = year to date)
+    d = R.nbs_gdp_demand("一季度，最终消费支出拉动GDP增长2.9个百分点，资本形成总额拉动GDP增长0.4个百分点，"
+                         "货物和服务净出口向下拉动GDP增长0.6个百分点。")
+    assert d["ytd"]["netexports"]["pp"] == -0.6 and d["q_index"] == 1
+    # annual, year-named
+    d = R.nbs_gdp_demand("2024年，最终消费支出拉动GDP增长2.2个百分点，资本形成总额拉动GDP增长1.3个百分点，"
+                         "货物和服务净出口拉动GDP增长1.5个百分点。")
+    assert d["ytd_q"] == 4
+    # a spokesperson answer naming consumption alone is not a source for the split
+    assert R.nbs_gdp_demand("前三季度，最终消费支出对经济增长的贡献率为46.7%，比上半年提高了0.7个百分点。") == {}

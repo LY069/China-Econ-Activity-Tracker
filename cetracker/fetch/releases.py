@@ -441,6 +441,59 @@ def nbs_gdp(text: str) -> dict:
     return out
 
 
+DEMAND = {"最终消费支出": "consumption", "资本形成总额": "investment", "货物和服务净出口": "netexports"}
+DEMAND_SCOPE = {"一季度": 1, "上半年": 2, "前三季度": 3, "全年": 4}
+
+
+def nbs_gdp_demand(text: str) -> dict:
+    """Contributions of the three demand components to real GDP growth, from the NBS national
+    accounts department's quarterly interpretation ('郑学工：前三季度…', www.stats.gov.cn/sj/sjjd).
+
+    The main quarterly release does not carry them. Sentences read, for example:
+      '前三季度,最终消费支出对经济增长贡献率为53.5%,拉动GDP增长2.8个百分点。'
+      '其中,三季度最终消费支出对经济增长贡献率为56.6%,拉动GDP增长2.7个百分点。'
+      '前三季度,资本形成总额拉动GDP增长1.3个百分点。'   (2026 wording: pull only)
+    Returns {'ytd_q': n, 'ytd': {comp: {'pp': x, 'share': y}}, 'q': {...}, 'q_index': n}; the year to
+    date block is kept only when all three components are found (a spokesperson Q&A that mentions
+    consumption alone is not a source for the split)."""
+    t = _clean(text)
+    out = {"ytd": {}, "q": {}}
+    # one sentence carries one period: '其中,三季度…' or '前三季度,…'; a combined sentence lists the
+    # three components after a single period phrase ('2024年,最终消费支出拉动…,资本形成总额拉动…')
+    for sent in t.split("。"):
+        heads = list(re.finditer(r"(其中,)?(一季度|二季度|三季度|四季度|上半年|前三季度|全年|20\d\d年(?:全年)?)(?=,|最终消费|资本形成|货物和服务)", sent))
+        if not heads:
+            continue
+        for cn, comp in DEMAND.items():
+            m = re.search(cn + r"(?:对(?:经济|GDP|国内生产总值)增长(?:的)?贡献率为" + NUM + r"%,?)?(向下)?拉动(?:GDP|经济|国内生产总值)增长"
+                          + NUM + r"个百分点", sent)
+            if not m:
+                continue
+            before = [h for h in heads if h.end() <= m.start()]
+            if not before:
+                continue
+            sub, ph = before[-1].groups()
+            ph = "全年" if ph.startswith("20") else ph
+            share, down, pp = m.groups()
+            rec = {"pp": -abs(float(pp)) if down else float(pp)}
+            if share is not None:
+                rec["share"] = float(share)
+            if ph in DEMAND_SCOPE and not sub:
+                if out.setdefault("ytd_q", DEMAND_SCOPE[ph]) == DEMAND_SCOPE[ph]:
+                    out["ytd"].setdefault(comp, rec)
+            elif ph in QUARTER_WORD:
+                if out.setdefault("q_index", QUARTER_WORD[ph]) == QUARTER_WORD[ph]:
+                    out["q"].setdefault(comp, rec)
+    if len(out["ytd"]) < 3:
+        return {}
+    if out.get("ytd_q") == 1:                      # Q1: the quarter is the year to date
+        out["q"], out["q_index"] = dict(out["ytd"]), 1
+    if len(out["q"]) < 3:
+        out["q"] = {}
+        out.pop("q_index", None)
+    return out
+
+
 def nbs_gdp_prelim(text: str) -> dict:
     """NBS '…国内生产总值初步核算结果' (tables flattened to text).
 
