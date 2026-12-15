@@ -40,6 +40,19 @@ reg("gdp.contrib_investment", "Gross capital formation contribution to GDP growt
 reg("gdp.contrib_netexports", "Net exports contribution to GDP growth", "pp", "A", "GDP", "contrib",
     nbs=("hgnd", r"三大需求", r"货物和服务净出口拉动"))
 
+# quarterly, from the NBS national accounts interpretation (release text); year to date and, when
+# published, the latest single quarter. pp = percentage points of real GDP growth; share = % of growth
+for _c, _n in (("consumption", "Final consumption"), ("investment", "Gross capital formation"),
+               ("netexports", "Net exports of goods and services")):
+    reg(f"gdp.contrib_{_c}_ytd_pp", f"{_n} contribution to real GDP growth, YTD", "pp", "Q", "GDP", "contrib",
+        text="nbs_gdp_demand")
+    reg(f"gdp.contrib_{_c}_ytd_share", f"{_n} share of real GDP growth, YTD", "%", "Q", "GDP", "contrib",
+        text="nbs_gdp_demand")
+    reg(f"gdp.contrib_{_c}_q_pp", f"{_n} contribution to real GDP growth, quarter", "pp", "Q", "GDP", "contrib",
+        text="nbs_gdp_demand")
+    reg(f"gdp.contrib_{_c}_q_share", f"{_n} share of real GDP growth, quarter", "%", "Q", "GDP", "contrib",
+        text="nbs_gdp_demand")
+
 reg("gdp.nominal_ytd", "GDP, nominal, year-to-date", "RMB bn", "Q", "GDP", "ytd_level")
 reg("gdp.real_ytd_yoy", "GDP real growth, year-to-date y/y", "%", "Q", "GDP", "ytd_yoy")
 for _s, _n in (("primary", "Primary"), ("secondary", "Secondary"), ("tertiary", "Tertiary")):

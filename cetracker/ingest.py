@@ -286,11 +286,28 @@ def ingest_pboc(pages: int = 120) -> pd.DataFrame:
     return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(columns=store.COLUMNS)
 
 
+MOF_LGB_LISTS = (
+    "https://zwgls.mof.gov.cn/tjsj/",                      # from the October 2025 report
+    "http://zwgls.mof.gov.cn/tjsj/",                       # same list; the site has answered on http only at times
+    "https://yss.mof.gov.cn/zhuantilanmu/dfzgl/sjtj/",     # to the September 2025 report
+)
+
+
 def ingest_mof_lgb(pages: int = 40) -> pd.DataFrame:
     rows = []
     try:
-        lst = crawl("MOF", "https://yss.mof.gov.cn/zhuantilanmu/dfzgl/sjtj/",
-                    r"(\d{4})年(\d{1,2})月(份)?地方政府债券发行和债务余额情况", pages=pages, page_fmt="index_{n}.htm")
+        # MOF moved the monthly report from the Budget Department (yss) to the Debt Management
+        # Department (zwgls) with the October 2025 report; crawl both and keep one copy per URL path
+        title_rx = r"(\d{4})年(\d{1,2})月(份)?地方政府债券发行和债务余额情况"
+        lst, seen_paths, list_errors = [], set(), {}
+        for root in MOF_LGB_LISTS:
+            found = crawl("MOF", root, title_rx, pages=pages, page_fmt="index_{n}.htm")
+            list_errors[root] = len(found)
+            for it in found:
+                path = re.sub(r"^https?://", "", it["url"])
+                if path not in seen_paths:
+                    seen_paths.add(path)
+                    lst.append(it)
         if not lst:
             raise LookupError("no MOF local-bond releases found")
         recs, item_errors = [], []
@@ -310,7 +327,7 @@ def ingest_mof_lgb(pages: int = 40) -> pd.DataFrame:
                    "total": "lgb.total", "redemption": "lgb.redemption", "swap_refi": "lgb.refi_debt_swap",
                    "refi_general": "lgb.refi_general", "refi_special": "lgb.refi_special"}
         rows += _rows_from_fields(_blocks_to_monthly(recs, fields), mapping, "MOF", "primary")
-        _status("MOF local bonds", bool(rows), releases=len(lst), item_errors=item_errors)
+        _status("MOF local bonds", bool(rows), releases=len(lst), listed_per_site=list_errors, item_errors=item_errors)
     except Exception as e:
         _status("MOF local bonds", False, error=f"{type(e).__name__}: {str(e)[:300]}")
     return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(columns=store.COLUMNS)
@@ -454,22 +471,50 @@ def ingest_nbs_release_texts(pages: int = 70) -> pd.DataFrame:
                         fl = ",".join(x for x in (vflag, "janfeb_combined") if x)
                     rows.append(store.make_rows(sid, pd.Series([v], index=[p]), prov, fl))
             counts[kind] += 1
-        # tier figures published in the urban-department interpretation (validation target)
-        for item in crawl("NBS", "https://www.stats.gov.cn/sj/sjjd/", r"商品住宅销售价格变动情况", pages=pages):
+        # interpretations (www.stats.gov.cn/sj/sjjd), one list crawl for both kinds:
+        #  - tier figures in the urban-department interpretation of the 70-city data (validation target)
+        #  - contributions of consumption, investment and net exports to GDP growth, published only in the
+        #    national accounts department's quarterly interpretation ('郑学工：前三季度经济运行…'), not in
+        #    the main release; the data portal (hgjd/hgnd) that also has them refuses cloud runners
+        tiers_rx = r"商品住宅销售价格变动情况"
+        demand_rx = r"(一季度|上半年|前三季度|全年|20\d\d年)(国民)?经济"
+        for item in crawl("NBS", "https://www.stats.gov.cn/sj/sjjd/", tiers_rx + "|" + demand_rx, pages=pages):
+            is_tiers = bool(re.search(tiers_rx, item["title"]))
             try:
                 text, raw, ts, _ = release_text("NBS", item["url"])
             except FetchError as e:
                 item_errors.append(str(e)[:160])
                 continue
-            per = title_period(item["title"], item["date"], text)
-            if per is None:
+            if is_tiers:
+                per = title_period(item["title"], item["date"], text)
+                if per is None:
+                    continue
+                vint, vflag = release_vintage(per, item["date"], ts)
+                prov = store.Provenance("NBS", "primary", item["url"], raw, ts, vint, lineage="release_text:70city_interpretation")
+                for k, v in releases.nbs_tiers_interpretation(text).items():
+                    tier, seg, h = k.split("_")
+                    rows.append(store.make_rows(f"nbs_text.hp.{seg}.{tier}.{h}", pd.Series([v], index=[per]), prov, vflag))
+                counts["70city_interpretation"] += 1
                 continue
+            d = releases.nbs_gdp_demand(text)
+            if not d or not item["date"]:
+                continue
+            ud = pd.Timestamp(item["date"])
+            year = ud.year - 1 if d["ytd_q"] == 4 else ud.year       # annual figures come out in January
+            per = _month_end(year, 3 * d["ytd_q"])
             vint, vflag = release_vintage(per, item["date"], ts)
-            prov = store.Provenance("NBS", "primary", item["url"], raw, ts, vint, lineage="release_text:70city_interpretation")
-            for k, v in releases.nbs_tiers_interpretation(text).items():
-                tier, seg, h = k.split("_")
-                rows.append(store.make_rows(f"nbs_text.hp.{seg}.{tier}.{h}", pd.Series([v], index=[per]), prov, vflag))
-            counts["70city_interpretation"] += 1
+            if vflag:                                                  # a re-dated archive page: year unsure
+                item_errors.append(f"{item['url']}: gdp demand skipped ({vflag})")
+                continue
+            prov = store.Provenance("NBS", "primary", item["url"], raw, ts, vint,
+                                    lineage="release_text:gdp_demand_interpretation")
+            for scope, blk in (("ytd", d["ytd"]), ("q", d["q"])):
+                if scope == "q" and d.get("q_index") != d["ytd_q"]:
+                    continue                                           # only the latest quarter is kept
+                for comp, rec in blk.items():
+                    for k, v in rec.items():
+                        rows.append(store.make_rows(f"gdp.contrib_{comp}_{scope}_{k}", pd.Series([v], index=[per]), prov))
+            counts["gdp_demand_interpretation"] += 1
         _status("NBS releases", bool(rows), releases_listed=len(lst), parsed=dict(counts), item_errors=item_errors[:20])
     except Exception as e:
         _status("NBS releases", False, error=f"{type(e).__name__}: {str(e)[:300]}")
