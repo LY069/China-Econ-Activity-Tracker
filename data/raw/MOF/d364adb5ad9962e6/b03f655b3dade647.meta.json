@@ -1,0 +1,11 @@
+{
+ "url": "https://zwgls.mof.gov.cn/tjsj/",
+ "request_url": "https://zwgls.mof.gov.cn/tjsj/",
+ "params": null,
+ "data": null,
+ "method": "GET",
+ "status": 200,
+ "first_retrieved_at": "2026-12-15T07:10:52Z",
+ "bytes": 12328,
+ "content_type": "text/html"
+}
